@@ -248,8 +248,8 @@
       const zeigen = () => wort.classList.remove('versteckt');
       if (B.kannSprechen()) {
         c.el.appendChild(h('div', { class: 'hoeren' },
-          h('button', { class: 'knopf riesig', 'data-aktion': 'anhoeren', onclick: () => { if (!B.sprich(Z.wortDe(a.zahl), 0.85)) zeigen(); } }, '🔊 Zahl anhören'),
-          h('button', { class: 'knopf hell', onclick: () => B.sprich(Z.wortDe(a.zahl), 0.55) }, '🐢 Langsam'),
+          h('button', { class: 'knopf riesig', 'data-aktion': 'anhoeren', onclick: () => { if (!B.sprichZahl(a.zahl, 0.85)) zeigen(); } }, '🔊 Zahl anhören'),
+          h('button', { class: 'knopf hell', onclick: () => B.sprichZahl(a.zahl, 0.55) }, '🐢 Langsam'),
           h('button', { class: 'knopf hell', 'data-aktion': 'zeigen', onclick: zeigen }, 'Ich höre nichts')));
       } else {
         zeigen();

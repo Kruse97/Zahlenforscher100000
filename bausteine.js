@@ -402,9 +402,11 @@
   };
 
   /* ---------- Vorlesen und Töne ---------- */
-  B.kannSprechen = () => 'speechSynthesis' in global && typeof global.SpeechSynthesisUtterance === 'function';
-  B.sprich = function (text, tempo, sprache) {
-    if (!B.kannSprechen()) return false;
+  B.kannSprechen = () => ('speechSynthesis' in global && typeof global.SpeechSynthesisUtterance === 'function') || !!(global.Stimme && global.Stimme.bereit());
+
+  /** Stimme des Geräts (Reserve). */
+  B.sprichGeraet = function (text, tempo, sprache) {
+    if (!('speechSynthesis' in global) || typeof global.SpeechSynthesisUtterance !== 'function') return false;
     try {
       const sy = global.speechSynthesis;
       sy.cancel();
@@ -419,6 +421,28 @@
     } catch (e) {
       return false;
     }
+  };
+
+  /** Liest vor: zuerst mit der natürlichen Stimme aus den Sprach-Clips (nur Deutsch), sonst mit der Gerätestimme. */
+  B.sprich = function (text, tempo, sprache) {
+    const lang = sprache || 'de-DE';
+    if (lang.slice(0, 2) === 'de' && global.Stimme) {
+      if (global.speechSynthesis) { try { global.speechSynthesis.cancel(); } catch (e) { /* egal */ } }
+      if (global.Stimme.sprich(String(text), tempo, () => B.sprichGeraet(text, tempo, lang))) return true;
+    }
+    return B.sprichGeraet(text, tempo, lang);
+  };
+  /** Liest eine Zahl vor (für das Zahlen-Diktat). Reserve: Gerätestimme liest das Zahlwort. */
+  B.sprichZahl = function (n, tempo) {
+    if (global.Stimme) {
+      if (global.speechSynthesis) { try { global.speechSynthesis.cancel(); } catch (e) { /* egal */ } }
+      if (global.Stimme.sprich(String(n), tempo, () => B.sprichGeraet(global.Zahlen.wortDe(n), tempo))) return true;
+    }
+    return B.sprichGeraet(global.Zahlen.wortDe(n), tempo);
+  };
+  B.stopp = function () {
+    if (global.Stimme) global.Stimme.stopp();
+    if ('speechSynthesis' in global) { try { global.speechSynthesis.cancel(); } catch (e) { /* egal */ } }
   };
 
   let audio = null;

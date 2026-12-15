@@ -10,6 +10,8 @@
   const h = B.h;
   const F = Z.format;
   const Sp = K.Speicher;
+  const Av = global.Avatar;
+  const Kl = global.Klasse;
 
   Sp.laden();
   B.tonAn = () => Sp.daten.ton;
@@ -22,13 +24,16 @@
   let zeiten = [];
   let takte = [];
   let tasten = null; // { E, enter }
+  let aufraeumer = [];
   function raeumeAuf() {
     zeiten.forEach(clearTimeout);
     takte.forEach(clearInterval);
     zeiten = [];
     takte = [];
     tasten = null;
-    if (B.kannSprechen()) { try { global.speechSynthesis.cancel(); } catch (e) { /* egal */ } }
+    aufraeumer.forEach((fn) => { try { fn(); } catch (e) { /* egal */ } });
+    aufraeumer = [];
+    B.stopp();
   }
   const spaeter = (fn, ms) => { zeiten.push(setTimeout(fn, ms)); };
   const takt = (fn, ms) => {
@@ -53,6 +58,13 @@
       tasten.enter();
     }
   });
+
+  function toast(titel, text, bild) {
+    const t = h('div', { class: 'toast' }, h('span', { class: 'medaille klein' }, bild || '🎁'), h('div', {}, h('strong', {}, titel), h('div', {}, text)));
+    toasts.appendChild(t);
+    setTimeout(() => t.remove(), 3800);
+  }
+  const ctx = { sichern: () => { Sp.sichern(); maleKopf(); }, toast, ton: (a) => B.ton(a), aufraeumen: (fn) => { aufraeumer.push(fn); } };
 
   /* ---------- Hinweise für neue Abzeichen ---------- */
   function pruefeAbzeichen(p) {
@@ -80,8 +92,9 @@
     const rechts = h('nav', { class: 'kopf-rechts', 'aria-label': 'Menü' });
     if (p) {
       rechts.append(
-        h('a', { class: 'pille', href: '#/wer', title: 'Kind wechseln' }, h('span', { 'aria-hidden': 'true' }, p.tier), h('span', { class: 'name' }, p.name)),
+        h('a', { class: 'pille', href: '#/wer', title: 'Kind wechseln' }, Av.avatar(p, '2rem'), h('span', { class: 'name' }, p.name)),
         h('a', { class: 'pille schritte', href: '#/abzeichen', title: 'Schritte auf deiner Reise' }, '👣 ' + F(p.schritte)),
+        h('a', { class: 'pille muenzen', href: '#/avatar', title: 'Münzen und Avatar-Laden', 'aria-label': 'Münzen: ' + p.muenzen + '. Zum Avatar-Laden' }, '🪙 ' + F(p.muenzen)),
         h('a', { class: 'pille', href: '#/abzeichen', title: 'Meine Abzeichen', 'aria-label': 'Meine Abzeichen: ' + Object.keys(p.abzeichen).length }, '🏅 ' + Object.keys(p.abzeichen).length));
     }
     rechts.appendChild(h('button', {
@@ -99,7 +112,7 @@
     if (Sp.daten.profile.length) {
       box.appendChild(h('div', { class: 'kinderliste' }, Sp.daten.profile.map((p) => h('button', {
         class: 'kind', onclick: () => { Sp.waehlen(p.id); maleKopf(); gehe('#/'); },
-      }, h('span', { class: 'tier' }, p.tier), h('strong', {}, p.name), h('span', {}, '👣 ' + F(p.schritte))))));
+      }, Av.avatar(p, '3.4rem'), h('strong', {}, p.name), h('span', {}, '👣 ' + F(p.schritte) + ' · 🪙 ' + F(p.muenzen))))));
     }
     let tier = K.TIERE[0];
     const eingabe = h('input', { type: 'text', id: 'spitzname', maxlength: '14', autocomplete: 'off', placeholder: 'z. B. Mia' });
@@ -164,6 +177,8 @@
         v ? h('p', {}, v.text) : h('p', {}, 'Du hast alle Sterne gesammelt. Unglaublich!'),
         v ? h('a', { class: 'knopf', href: '#/ueben/' + v.id }, K.UEBUNGEN[v.id].bild + ' ' + K.UEBUNGEN[v.id].titel) : null)));
     box.appendChild(reiseLeiste(p));
+    box.appendChild(h('a', { class: 'avatar-kachel', href: '#/avatar' }, Av.avatar(p, '3.6rem'),
+      h('span', { class: 'text' }, h('strong', {}, 'Dein Avatar und dein Laden'), h('span', {}, 'Du hast ' + F(p.muenzen) + ' Münzen. Ziehe dein Tier an!')), h('span', { class: 'medaille klein', 'aria-hidden': 'true' }, '🪙')));
 
     const pfad = B.s('svg', { class: 'pfad', viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' },
       B.s('path', { d: 'M17 26 C 30 10, 38 8, 50 22 S 72 42, 83 28 C 96 42, 96 62, 83 76 S 62 62, 50 72 S 28 92, 17 76' }));
@@ -255,6 +270,7 @@
     const ergebnisse = [];
     let verdient = 0;
     let neuInRunde = [];
+    const muenzenStart = p.muenzenGesamt;
 
     function aufgabe(nr) {
       raeumeAuf();
@@ -331,7 +347,28 @@
         E.sperre();
         sperren.forEach((fn) => fn());
         el.querySelectorAll('.wahl, .wuerfelknopf, .plusminus button, [data-aktion="zurueck"], .strahl-knoepfe button').forEach((b) => { b.disabled = true; });
-        const plus = K.antwort(p, wert, stufe);
+        const loesungEl = wert === 0 ? ctrl.loesung() : null;
+        // Text mit Zeilenumbrüchen holen; bei Lösungen zählt die letzte Zeile (meist das Ergebnis)
+        const zeilenText = (el) => {
+          if (el === null || el === undefined) return '';
+          if (typeof el === 'string') return el;
+          let aus = '';
+          (function geh(n) {
+            if (n.nodeType === 3) { aus += n.nodeValue; return; }
+            if (n.nodeType !== 1) return;
+            const block = /^(P|DIV|LI|TR|H[1-6]|BR|TABLE|UL|OL)$/.test(n.tagName);
+            if (block) aus += '\n';
+            Array.from(n.childNodes).forEach(geh);
+            if (block) aus += '\n';
+          })(el);
+          return aus;
+        };
+        const letzteZeile = (el) => { const z = zeilenText(el).split('\n').map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean); return z.length ? z[z.length - 1] : ''; };
+        const kurzText = (x) => zeilenText(x).replace(/\s+/g, ' ').trim();
+        const eingabe = E.felder.map((f) => (f.roh.length > 3 ? F(Number(f.roh)) : f.roh)).filter((x) => x !== '').join(' · ');
+        const muenzenVorher = p.muenzenGesamt;
+        const plus = K.antwort(p, wert, stufe, id, { frage: kurzText(frageText), loesung: letzteZeile(loesungEl), antwort: eingabe });
+        const muenzenPlus = p.muenzenGesamt - muenzenVorher;
         verdient += plus;
         ergebnisse.push(wert);
         const li = punkteLeiste.children[nr];
@@ -349,7 +386,8 @@
         else kopfText = (zusatz ? zusatz + ' ' : '') + 'Das war knifflig. Schau dir die Lösung an:';
         meldung.append(B.flitz(wert > 0 ? 'froh' : 'denkt', 'mini'), h('div', {},
           h('strong', {}, kopfText), plus ? h('span', { class: 'plus' }, ' +' + F(plus) + ' Schritte') : null,
-          wert === 0 ? h('div', { class: 'loesungstext-box' }, ctrl.loesung()) : null));
+          muenzenPlus ? h('span', { class: 'plus muenzen-plus' }, ' +' + muenzenPlus + ' 🪙') : null,
+          wert === 0 ? h('div', { class: 'loesungstext-box' }, loesungEl) : null));
         B.ton(wert > 0 ? 'gut' : 'fast');
 
         neuInRunde = neuInRunde.concat(pruefeAbzeichen(p));
@@ -380,7 +418,7 @@
       const sterne = K.sterneFuer(summe / u.runde);
       const erste = ergebnisse.filter((w) => w === 1).length;
       zeigeEnde(p, id, stufe, {
-        sterne, perfekt: erste === u.runde, verdient, neu: neuInRunde,
+        sterne, perfekt: erste === u.runde, verdient, neu: neuInRunde, muenzen: p.muenzenGesamt - muenzenStart,
         text: erste + ' von ' + u.runde + ' beim ersten Versuch richtig' + (ergebnisse.some((w) => w === 0.5) ? ', ' + ergebnisse.filter((w) => w === 0.5).length + ' im zweiten.' : '.'),
       });
     }
@@ -397,6 +435,7 @@
     karte.append(el, meldung);
     seite.appendChild(karte);
     const vorher = p.schritte;
+    const muenzenStart = p.muenzenGesamt;
     let neu = [];
     let beendet = false;
     let fehlerlos = true;
@@ -405,8 +444,8 @@
       el, stufe, spaeter, takt, name: p.name, zufall: zufallsquelle(),
       melde: (text, art) => { meldung.className = 'meldung ' + (art || ''); meldung.textContent = text || ''; },
       eingabe: (E, enter) => { tasten = E ? { E, enter } : null; },
-      antwort: (wert) => { if (wert < 1) fehlerlos = false; K.antwort(p, wert, stufe); nach(); },
-      antwortKurz: () => { p.richtig += 1; K.gutschreiben(p, 100); nach(); },
+      antwort: (wert) => { if (wert < 1) fehlerlos = false; K.antwort(p, wert, stufe, id, null); nach(); },
+      antwortKurz: () => { p.richtig += 1; K.gutschreiben(p, 100); K.muenzenGeben(p, 1); K.verbuche(p, id, stufe, 1, null); nach(); },
       punkte: (n) => { K.gutschreiben(p, n); nach(); },
       flitzSieg: () => { p.wuerfelSiege += 1; },
       blitzErgebnis: (n) => { p.blitzRekord = Math.max(p.blitzRekord, n); },
@@ -414,7 +453,7 @@
         if (beendet) return;
         beendet = true;
         const perfekt = id === 'partner' && erg.sterne === 3 && fehlerlos;
-        zeigeEnde(p, id, stufe, { sterne: erg.sterne, perfekt, verdient: p.schritte - vorher, neu, text: erg.text });
+        zeigeEnde(p, id, stufe, { sterne: erg.sterne, perfekt, verdient: p.schritte - vorher, neu, text: erg.text, muenzen: p.muenzenGesamt - muenzenStart });
       },
     };
     if (global.ZE_TEST) global.ZE = { id, stufe, nr: 0 };
@@ -426,9 +465,11 @@
     raeumeAuf();
     const insel = inselVon(id);
     let neu = erg.neu || [];
+    const muenzenVorher = p.muenzenGesamt;
     if (erg.sterne !== null) K.rundeFertig(p, { id, stufe, sterne: erg.sterne, perfekt: erg.perfekt });
     else p.runden += 1;
     neu = neu.concat(pruefeAbzeichen(p));
+    const muenzenInRunde = (erg.muenzen || 0) + (p.muenzenGesamt - muenzenVorher);
     sichern();
 
     const seite = rahmen(id, stufe);
@@ -444,6 +485,7 @@
       erg.sterne !== null ? h('div', { class: 'grosse-sterne', role: 'img', 'aria-label': erg.sterne + ' von 3 Sternen' }, [1, 2, 3].map((i) => h('span', { class: i <= erg.sterne ? 'an' : 'aus', style: 'animation-delay:' + i * 0.25 + 's' }, '★'))) : null,
       h('p', {}, erg.text),
       h('p', { class: 'plus' }, '+' + F(erg.verdient) + ' Schritte auf deiner Reise'),
+      h('p', { class: 'plus muenzen-plus' }, '+' + muenzenInRunde + ' 🪙 Münzen · du hast jetzt ' + F(p.muenzen), ' ', h('a', { href: '#/avatar' }, 'Zum Avatar-Laden')),
       neu.length ? h('div', { class: 'neue-abzeichen' }, h('h3', {}, neu.length === 1 ? 'Neues Abzeichen' : 'Neue Abzeichen'), h('div', { class: 'abzeichen-reihe' }, neu.map((a) => h('figure', {}, h('span', { class: 'medaille' }, a.bild), h('figcaption', {}, a.name))))) : null,
       weiterKnoepfe));
     if (erg.sterne === null || erg.sterne >= 2) B.konfetti();
@@ -460,14 +502,14 @@
     const werte = [['👣 Schritte', F(p.schritte)], ['★ Sterne', K.alleSterne(p) + ' von ' + Object.keys(K.UEBUNGEN).length * 3], ['✔ Richtige Aufgaben', F(p.richtig)], ['🔥 Beste Serie', F(p.besteSerie)]];
     return h('div', { class: 'seite' },
       h('a', { class: 'zurueck', href: '#/' }, '◀ Zur Karte'),
-      h('h1', {}, 'Dein Forscherpass, ' + p.name),
+      h('div', { class: 'pass-kopf' }, Av.avatar(p, '4.4rem'), h('h1', {}, 'Dein Forscherpass, ' + p.name)),
       h('dl', { class: 'werte' }, werte.map(([k, v]) => h('div', {}, h('dt', {}, k), h('dd', {}, v)))),
       h('h2', {}, anzahl + ' von ' + K.ABZEICHEN.length + ' Abzeichen'),
       h('ul', { class: 'abzeichen-wand' }, K.ABZEICHEN.map((a) => {
         const hat = p.abzeichen[a.id];
         return h('li', { class: hat ? 'hat' : 'offen' }, h('span', { class: 'medaille', 'aria-hidden': 'true' }, a.bild), h('strong', {}, a.name), h('span', {}, a.text), h('span', { class: 'status' }, hat ? 'Geschafft am ' + datum(hat) : 'Noch offen'));
       })),
-      h('p', { class: 'mitte-knopf' }, h('a', { class: 'knopf', href: '#/urkunde' }, '📜 Meine Urkunde')));
+      h('p', { class: 'mitte-knopf' }, h('a', { class: 'knopf', href: '#/urkunde' }, '📜 Meine Urkunde'), ' ', h('a', { class: 'knopf hell', href: '#/avatar' }, '🪙 Mein Avatar'), ' ', h('a', { class: 'knopf hell', 'data-aktion': 'stand', href: '#/stand' }, '📤 Meinen Stand zeigen')));
   }
 
   function schirmUrkunde(p) {
@@ -493,9 +535,14 @@
     box.appendChild(h('div', { class: 'karte' },
       h('h2', {}, 'Datenschutz'),
       h('p', {}, 'Spitznamen und Spielstände werden nur im Browser dieses Geräts gespeichert. Die App lädt nichts von fremden Servern nach und verwendet keine Werbung und kein Tracking. Der Webhoster (z. B. GitHub Pages) sieht beim Aufruf wie jede Website die IP-Adresse.'),
-      h('p', {}, 'Das Vorlesen nutzt die Sprachausgabe des Geräts bzw. Browsers. Manche Browser erzeugen die Stimme auf Servern ihres Herstellers; übertragen wird dann nur der vorzulesende Aufgabentext.'),
+      h('p', {}, 'Das Vorlesen nutzt vorab erzeugte Sprachaufnahmen, die mit der App mitgeliefert werden (Stimme „Thorsten“, synthetisch erzeugt). Dabei wird nichts an Dritte gesendet. Nur wenn eine Aufnahme fehlt, liest die Sprachausgabe des Geräts vor; manche Browser erzeugen diese Stimme auf Servern ihres Herstellers, übertragen wird dann nur der vorzulesende Aufgabentext.'),
+      h('p', {}, 'Die Klassenübersicht funktioniert ohne Server: Ein Kind zeigt einen QR-Code mit Spitzname, Avatar und Lernstand, die Lehrkraft scannt ihn mit der Kamera. Die Daten bleiben auf dem Gerät der Lehrkraft.'),
       h('p', {}, 'Wird der Browserverlauf gelöscht oder ein anderes Gerät benutzt, beginnt der Spielstand neu.'),
       Sp.dauerhaft ? null : h('p', { class: 'meldung fast' }, 'Achtung: Dieser Browser erlaubt gerade kein Speichern. Der Spielstand geht beim Schließen verloren.')));
+    box.appendChild(h('div', { class: 'karte' },
+      h('h2', {}, 'Für Lehrkräfte'),
+      h('p', {}, 'Sammle die Stände deiner Klasse ein und sieh auf einen Blick, wer wo steht und wo Fehler passieren.'),
+      h('p', {}, h('a', { class: 'knopf', 'data-aktion': 'klasse', href: '#/klasse' }, '👩‍🏫 Klassenübersicht öffnen'))));
     const liste = h('div', { class: 'karte' }, h('h2', {}, 'Fortschritt auf diesem Gerät'));
     if (!Sp.daten.profile.length) liste.appendChild(h('p', {}, 'Noch kein Kind angelegt.'));
     Sp.daten.profile.forEach((p) => {
@@ -533,7 +580,10 @@
     maleKopf();
     let schirm;
     if (teile[0] === 'info') schirm = schirmInfo();
+    else if (teile[0] === 'klasse') schirm = Kl.schirmKlasse(ctx);
     else if (!p || teile[0] === 'wer') schirm = schirmWer();
+    else if (teile[0] === 'avatar') schirm = Av.schirm(p, ctx);
+    else if (teile[0] === 'stand') schirm = Kl.schirmStand(p, ctx);
     else if (teile[0] === 'insel' && K.INSELN.some((i) => i.id === teile[1])) schirm = schirmInsel(p, K.INSELN.find((i) => i.id === teile[1]));
     else if (teile[0] === 'ueben' && Object.prototype.hasOwnProperty.call(K.UEBUNGEN, teile[1])) schirm = schirmStart(p, teile[1]);
     else if (teile[0] === 'abzeichen') schirm = schirmAbzeichen(p);
@@ -552,6 +602,7 @@
     ev.preventDefault();
     gehe(a.getAttribute('href'));
   });
+  if (global.Stimme && !global.ZE_EINZELDATEI) global.Stimme.starte('stimme/');
   zeichne();
 
   if (!global.ZE_EINZELDATEI && 'serviceWorker' in navigator && global.location.protocol === 'https:') {

@@ -1,7 +1,7 @@
 /* Offline-Unterstützung: zuerst das Netz (damit Änderungen sofort ankommen), sonst der Speicher. */
-const NAME = 'zahlen-expedition-1';
+const NAME = 'zahlen-expedition-2';
 const DATEIEN = ['./', 'index.html', 'style.css', 'zahlen.js', 'aufgaben.js', 'abzeichen.js', 'bausteine.js', 'uebungen.js',
-  'spiele.js', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
+  'spiele.js', 'stimme.js', 'avatar.js', 'klasse.js', 'app.js', 'stimme/index.json', 'lib/fflate.js', 'lib/qrcode.js', 'lib/jsQR.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png',
   'andika-400.woff2', 'andika-700.woff2', 'baloo-700.woff2', 'baloo-800.woff2'];
 
 self.addEventListener('install', (e) => {

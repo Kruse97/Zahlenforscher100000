@@ -64,6 +64,7 @@
       id: 'p' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36),
       name, tier, stufe: 1, schritte: 0, serie: 0, besteSerie: 0, richtig: 0, zweiter: 0, perfekt: 0, runden: 0,
       mut: false, sterne: {}, abzeichen: {}, tage: [], wuerfelSiege: 0, blitzRekord: 0,
+      muenzen: 0, muenzenGesamt: 0, besitz: {}, avatar: {}, stat: {}, fehler: [],
     };
   }
 
@@ -76,21 +77,49 @@
     return quote >= 0.9 ? 3 : quote >= 0.65 ? 2 : quote >= 0.4 ? 1 : 0;
   }
 
+  /* ---------- Münzen ---------- */
+  function muenzenGeben(p, n) {
+    const m = Math.max(0, Math.round(n));
+    p.muenzen += m;
+    p.muenzenGesamt += m;
+    return m;
+  }
+  const STERNE_MUENZEN = [0, 2, 5, 10];
+  const ABZEICHEN_MUENZEN = 10;
+
+  /** Protokoll für die Lehrkraft: wie oft sofort richtig, im zweiten Versuch, falsch – und die letzten Fehler. */
+  function verbuche(p, id, stufe, wert, info) {
+    const s = p.stat[id] || (p.stat[id] = [0, 0, 0]);
+    if (wert === 1) s[0] += 1;
+    else if (wert > 0) s[1] += 1;
+    else {
+      s[2] += 1;
+      if (info) {
+        const kurz = (t, n) => String(t || '').replace(/\s+/g, ' ').replace(/\u00ad/g, '').trim().slice(0, n);
+        p.fehler.unshift({ u: id, s: stufe, f: kurz(info.frage, 70), l: kurz(info.loesung, 60), a: kurz(info.antwort, 24), d: heute() });
+        if (p.fehler.length > 12) p.fehler.length = 12;
+      }
+    }
+  }
+
   /** Eine Antwort verbuchen. wert: 1 = sofort richtig, 0.5 = im zweiten Versuch, 0 = falsch. */
-  function antwort(p, wert, stufe) {
+  function antwort(p, wert, stufe, id, info) {
     let punkte = 0;
     if (wert === 1) {
       p.serie += 1;
       p.richtig += 1;
       punkte = BASIS[stufe - 1] + 10 * Math.min(p.serie, 10);
+      muenzenGeben(p, 2 + (p.serie % 5 === 0 ? 3 : 0));
     } else {
       p.serie = 0;
       if (wert > 0) {
         p.richtig += 1;
         p.zweiter += 1;
         punkte = Math.round(BASIS[stufe - 1] / 20) * 10;
+        muenzenGeben(p, 1);
       }
     }
+    if (id) verbuche(p, id, stufe, wert, info);
     p.besteSerie = Math.max(p.besteSerie, p.serie);
     return gutschreiben(p, punkte);
   }
@@ -106,6 +135,7 @@
     if (!p.sterne[id]) p.sterne[id] = [0, 0, 0];
     p.sterne[id][stufe - 1] = Math.max(p.sterne[id][stufe - 1], sterne);
     if (perfekt) p.perfekt += 1;
+    muenzenGeben(p, STERNE_MUENZEN[sterne] + (perfekt ? 5 : 0));
     if (stufe === 3 && sterne >= 2) p.mut = true;
     const t = heute();
     if (p.tage.indexOf(t) < 0) p.tage.push(t);
@@ -139,7 +169,7 @@
   /** Prüft alle Bedingungen, trägt neue Abzeichen ein und gibt sie zurück. */
   function neueAbzeichen(p) {
     const neu = ABZEICHEN.filter((a) => !p.abzeichen[a.id] && a.gilt(p));
-    neu.forEach((a) => { p.abzeichen[a.id] = heute(); });
+    neu.forEach((a) => { p.abzeichen[a.id] = heute(); muenzenGeben(p, ABZEICHEN_MUENZEN); });
     return neu;
   }
 
@@ -154,7 +184,16 @@
         if (roh) {
           const d = JSON.parse(roh);
           if (d && Array.isArray(d.profile)) {
-            d.profile = d.profile.filter((p) => p && p.id && p.name).map((p) => Object.assign(neuesProfil(p.name, p.tier), p));
+            d.profile = d.profile.filter((p) => p && p.id && p.name).map((p) => {
+              const neu = Object.assign(neuesProfil(p.name, p.tier), p);
+              if (typeof p.muenzenGesamt !== 'number') {
+                // Bisherige Leistung wird nachträglich mit Münzen belohnt
+                const start = (neu.richtig || 0) * 2 + alleSterne(neu) * 4 + Object.keys(neu.abzeichen || {}).length * ABZEICHEN_MUENZEN;
+                neu.muenzen = start;
+                neu.muenzenGesamt = start;
+              }
+              return neu;
+            });
             this.daten = Object.assign({ aktiv: null, ton: true }, d);
           }
         }
@@ -188,7 +227,7 @@
 
   const K = {
     INSELN, UEBUNGEN, TIERE, ABZEICHEN, ZIEL, BASIS, heute, neuesProfil, bestSterne, alleSterne, inselSterne,
-    inselGeschafft, sterneFuer, antwort, gutschreiben, rundeFertig, neueAbzeichen, Speicher,
+    inselGeschafft, sterneFuer, antwort, gutschreiben, rundeFertig, neueAbzeichen, Speicher, muenzenGeben, verbuche,
   };
   global.Katalog = K;
   if (typeof module !== 'undefined' && module.exports) module.exports = K;
